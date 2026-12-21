@@ -137,6 +137,36 @@ def test_annotate_replace_overwrites_written_fingers():
     assert all(len(el.findall(".//fingering")) == 1 for el in again.elements)
 
 
+TWO_VOICES = f"""<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>1</divisions><staves>2</staves></attributes>
+    {note("G", 4, 2, 1)}
+    <backup><duration>2</duration></backup>
+    {note("G", 4, 1, 1)}
+    {note("E", 4, 1, 1)}
+    <backup><duration>2</duration></backup>
+    {note("C", 3, 2, 2)}
+  </measure></part>
+</score-partwise>"""
+
+
+def test_annotate_marks_a_key_struck_by_two_voices_once():
+    s = score.read_score(TWO_VOICES.encode())
+    assert [(n.pitch, n.onset) for n in s.notes] == [(48, 0.0), (67, 0.0), (67, 0.0), (64, 0.5)]
+    assert score.annotate(s, [5, 4, 4, 2]) == [0, 1, 3]  # the melody G and the figure's G: one mark
+    again = score.read_score(score.to_musicxml(s).encode())
+    assert again.written == [5, 4, 0, 2]
+
+    assert score.annotate(again, [5, 3, 3, 1], replace=True) == [0, 1, 3]
+    assert [len(el.findall(".//fingering")) for el in again.elements] == [1, 1, 0, 1]
+
+    written = "<duration>1</duration><staff>1</staff><notations><technical><fingering>3</fingering></technical></notations>"
+    s = score.read_score(TWO_VOICES.replace("<duration>1</duration><staff>1</staff>", written, 1).encode())
+    assert s.written == [0, 0, 3, 0]  # the figure's G has a written finger, so its key is fingered
+    assert score.annotate(s, [5, 4, 4, 2]) == [0, 3]
+
+
 def test_parse_fingering():
     cases = [("3", 3), (" 4 ", 4), ("3-1", 3), ("5–4", 5), ("6", 0), ("p", 0), ("", 0), ("12", 0)]
     assert [score.parse_fingering(text) for text, _ in cases] == [finger for _, finger in cases]

@@ -264,19 +264,30 @@ async def _probabilities(x: np.ndarray, network, window: int, stride: int) -> np
 def annotate(score: Score, fingers: list[int], replace: bool = False) -> list[int]:
     """Add a <fingering> mark with each suggested finger to the score, above the notes of the
     right hand and below those of the left. Notes that already carry a finger keep it unless
-    `replace`, which removes every fingering mark on them first. Returns the indices of the
-    notes that received a suggested finger."""
+    `replace`, which removes every fingering mark on them first. A key struck by two voices at
+    once, such as a melody note that also begins an accompaniment figure, appears as two notes
+    with the same finger; the mark goes on the first only. Returns the indices of the notes that
+    received a suggested finger."""
     added = []
+    shown = set() if replace else {_key(n) for n, w in zip(score.notes, score.written) if w}
     for i, (note, el, written, finger) in enumerate(zip(score.notes, score.elements, score.written, fingers)):
         if finger == 0 or (written and not replace):
             continue
         for technical in el.iter("technical"):
             for mark in technical.findall("fingering"):
                 technical.remove(mark)
+        if _key(note) in shown:
+            continue
+        shown.add(_key(note))
         mark = ET.SubElement(_technical(el), "fingering", placement="above" if note.hand == RIGHT else "below")
         mark.text = str(finger)
         added.append(i)
     return added
+
+
+def _key(note: Note) -> tuple:
+    """The key a note strikes and when: two notes with the same one are a single key press."""
+    return note.hand, note.pitch, round(note.onset, 6)
 
 
 def _technical(note: ET.Element) -> ET.Element:
