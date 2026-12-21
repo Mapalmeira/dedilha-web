@@ -37,13 +37,35 @@ async function sha256(buffer) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// The first source that serves model.onnx; the file is rejected unless its hash is MODEL_SHA256.
+// Hugging Face serves model.onnx through a redirect that browsers may not cache, so the page
+// keeps the file itself, under a key named after its hash; a new model gets a new key.
+const MODEL_CACHE = "dedilha-model";
+const MODEL_KEY = `${MODEL}${MODEL_SHA256}.onnx`;
+
+async function modelCache() {
+  return globalThis.caches ? caches.open(MODEL_CACHE).catch(() => null) : null; // none in some private modes
+}
+
+async function keptModel() {
+  const cache = await modelCache();
+  return (cache && (await cache.match(MODEL_KEY))) || null;
+}
+
+// The kept copy, or else the first source that serves model.onnx; either is rejected unless its
+// hash is MODEL_SHA256.
 async function fetchModel() {
+  const kept = await (await keptModel())?.arrayBuffer();
+  if (kept && (await sha256(kept)) === MODEL_SHA256) return kept;
   for (const url of MODEL_URLS) {
     const response = await fetch(url).catch(() => null);
     if (!response || !response.ok) continue;
     const buffer = await response.arrayBuffer();
     if ((await sha256(buffer)) !== MODEL_SHA256) throw new Error(`${url}: unexpected model file (SHA-256 mismatch)`);
+    const cache = await modelCache();
+    if (cache) {
+      for (const old of await cache.keys()) await cache.delete(old);
+      await cache.put(MODEL_KEY, new Response(buffer.slice(0))).catch(() => {}); // e.g. storage full
+    }
     return buffer;
   }
   throw new Error("model.onnx could not be downloaded");
@@ -98,7 +120,8 @@ async function loadToolkit() {
 }
 
 const loading = (async () => {
-  status.textContent = "Loading Python, the model and the score engraver (about 60 MB on the first visit)…";
+  const size = (await keptModel()) ? "" : " (about 60 MB on the first visit)";
+  status.textContent = `Loading Python, the model and the score engraver${size}…`;
   const [web, network, toolkit] = await Promise.all([loadPython(), loadNetwork(), loadToolkit()]);
   tools = { web, network, toolkit };
   if (!file) status.textContent = "Ready. Open a MusicXML score.";
