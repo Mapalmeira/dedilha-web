@@ -330,10 +330,11 @@ async def process(data: bytes, network, config: dict, replace: bool = False,
     download = to_musicxml(score)
     for i in added:
         score.elements[i].set("id", f"{SUGGESTED_ID}{i}")
+    # counted in keys struck, like the marks: a key written twice at once is one note
     return {
         "display": to_musicxml(score),
         "download": download,
-        "notes": len(score.notes),
+        "notes": len({_key(n) for n in score.notes}),
         "suggested": len(added),
-        "kept": sum(1 for w in score.written if w) if not replace else 0,
+        "kept": len({_key(n) for n, w in zip(score.notes, score.written) if w}) if not replace else 0,
     }

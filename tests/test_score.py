@@ -14,6 +14,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 DEMO = Path(__file__).resolve().parents[1]
@@ -165,6 +166,22 @@ def test_annotate_marks_a_key_struck_by_two_voices_once():
     s = score.read_score(TWO_VOICES.replace("<duration>1</duration><staff>1</staff>", written, 1).encode())
     assert s.written == [0, 0, 3, 0]  # the figure's G has a written finger, so its key is fingered
     assert score.annotate(s, [5, 4, 4, 2]) == [0, 3]
+
+
+def test_process_counts_a_key_struck_by_two_voices_once():
+    config = {"features": dedilha.FEATURES, "window": 256, "stride": 128, "rule_scale": 0.3}
+
+    async def network(x):  # any network will do: only the counts are checked
+        return np.full((len(x), 5), 0.2, dtype=np.float32)
+
+    result = asyncio.run(score.process(TWO_VOICES.encode(), network, config))
+    assert (result["notes"], result["suggested"], result["kept"]) == (3, 3, 0)  # 4 notes, 3 keys
+
+    written = "<duration>1</duration><staff>1</staff><notations><technical><fingering>3</fingering></technical></notations>"
+    both = TWO_VOICES.replace("<duration>2</duration><staff>1</staff>", written.replace(">1<", ">2<", 1), 1)
+    both = both.replace("<duration>1</duration><staff>1</staff>", written, 1)  # both voices' G4 fingered
+    result = asyncio.run(score.process(both.encode(), network, config))
+    assert (result["notes"], result["suggested"], result["kept"]) == (3, 2, 1)
 
 
 def test_merge_repeated_joins_a_key_struck_twice_at_once():
