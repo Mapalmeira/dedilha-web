@@ -1,4 +1,4 @@
-model/model.onnx
+dedilha/model.onnx
 __pycache__/
 *.pyc
 .pytest_cache/

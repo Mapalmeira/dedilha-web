@@ -16,7 +16,7 @@ Then open <http://localhost:8000>; opening `index.html` directly from the disk d
 
 ## How it works
 
-[Pyodide](https://pyodide.org) runs Python in the browser: `python/score.py` reads the score and writes the fingers into it, and `model/dedilha.py`, a copy of the model's script, computes the features and decodes the fingering. The network runs in [ONNX Runtime Web](https://onnxruntime.ai), and [Verovio](https://www.verovio.org) engraves the score. These libraries are loaded from the jsDelivr CDN in the versions pinned at the top of `app.js`, about 60 MB on the first visit together with the model.
+[Pyodide](https://pyodide.org) runs Python in the browser: `dedilha/`, a copy of the model's Python package, reads the score, computes the features, decodes the fingering and writes it into the score, and `python/score.py` connects it to the page. The network runs in [ONNX Runtime Web](https://onnxruntime.ai), and [Verovio](https://www.verovio.org) engraves the score. These libraries are loaded from the jsDelivr CDN in the versions pinned at the top of `app.js`, about 60 MB on the first visit together with the model.
 
 The page executes only code from this repository and those libraries. The network, `model.onnx`, is downloaded from Hugging Face and used only if its SHA-256 matches the hash recorded in `app.js`, so the page rejects any file other than the published model.
 
@@ -24,11 +24,11 @@ The page executes only code from this repository and those libraries. The networ
 
 ```bash
 ./sync-model.sh
-pip install numpy mido onnxruntime pytest
+pip install numpy onnxruntime pytest
 pytest tests
 ```
 
-The test that compares the page's fingering with the model's script needs the network, which `./sync-model.sh` downloads into `model/`; without it, that test is skipped.
+The test that compares the page's fingering with the model's own needs the network, which `./sync-model.sh` downloads into `dedilha/`; without it, that test is skipped.
 
 ## Licence
 

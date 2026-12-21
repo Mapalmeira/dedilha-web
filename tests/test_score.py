@@ -1,4 +1,5 @@
-"""Tests of python/score.py. The last one runs the model, with onnxruntime for Python standing in
+"""Tests of the page's Python: python/score.py and the MusicXML reader and writer of the
+dedilha package it uses (dedilha/formats/musicxml.py). The last one runs the model, with onnxruntime for Python standing in
 for onnxruntime-web, and is skipped until ./sync-model.sh has downloaded it.
 
     ./sync-model.sh
@@ -18,13 +19,14 @@ import numpy as np
 import pytest
 
 DEMO = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(DEMO / "python"), str(DEMO / "model")]
+sys.path[:0] = [str(DEMO / "python"), str(DEMO)]
 
 import dedilha  # noqa: E402
 import score  # noqa: E402
+from dedilha.formats import musicxml  # noqa: E402
 from dedilha import LEFT, RIGHT, Note  # noqa: E402
 
-MODEL = DEMO / "model" / "model.onnx"
+MODEL = DEMO / "dedilha" / "model.onnx"
 
 
 def note(step, octave, duration, staff, finger=None, chord=False, tie=None, alter=None, lyric=False):
@@ -74,7 +76,7 @@ def mxl(xml: str) -> bytes:
 
 
 def test_reads_hands_chords_ties_tempo_and_written_fingers():
-    s = score.read_score(mxl(SCORE))
+    s = musicxml.read(mxl(SCORE))
     got = [(n.hand, n.pitch, n.onset, n.offset, w) for n, w in zip(s.notes, s.written)]
     assert got == [
         (LEFT, 48, 0.0, 4.0, 5),  # whole note in the lower staff, after <backup>
@@ -88,11 +90,11 @@ def test_reads_hands_chords_ties_tempo_and_written_fingers():
 
 
 def test_asks_for_the_hands_without_a_piano_part():
-    with pytest.raises(score.ChooseHands) as e:
-        score.read_score(SCORE.replace("<staves>2</staves>", "").encode())
+    with pytest.raises(musicxml.ChooseHands) as e:
+        musicxml.read(SCORE.replace("<staves>2</staves>", "").encode())
     assert e.value.parts == [("P1", "Piano")]
-    with pytest.raises(score.NotPianoScore):
-        score.read_score(b"not xml")
+    with pytest.raises(musicxml.NotPianoScore):
+        musicxml.read(b"not xml")
 
 
 ONE_STAFF_PARTS = """<score-partwise version="4.0">
@@ -106,34 +108,34 @@ ONE_STAFF_PARTS = """<score-partwise version="4.0">
 
 
 def test_reads_the_piano_written_as_two_one_staff_parts():
-    s = score.read_score(ONE_STAFF_PARTS.encode())
+    s = musicxml.read(ONE_STAFF_PARTS.encode())
     assert [(n.hand, n.pitch, n.onset) for n in s.notes] == [(LEFT, 48, 0.0), (RIGHT, 64, 0.0), (RIGHT, 67, 0.5)]
-    swapped = score.read_score(ONE_STAFF_PARTS.encode(), hands=("P2", "P1"))
+    swapped = musicxml.read(ONE_STAFF_PARTS.encode(), hands=("P2", "P1"))
     assert [n.hand for n in swapped.notes] == [RIGHT, LEFT, LEFT]
     renamed = ONE_STAFF_PARTS.replace("Piano, upper", "Violin")
-    with pytest.raises(score.ChooseHands) as e:
-        score.read_score(renamed.encode())
+    with pytest.raises(musicxml.ChooseHands) as e:
+        musicxml.read(renamed.encode())
     assert e.value.parts == [("P1", "Violin"), ("P2", "Piano, lower")]
-    assert len(score.read_score(renamed.encode(), hands=("P1", "P2")).notes) == 3
+    assert len(musicxml.read(renamed.encode(), hands=("P1", "P2")).notes) == 3
 
 
 def test_annotate_keeps_written_fingers_and_follows_the_schema_order():
-    s = score.read_score(SCORE.encode())
-    assert score.annotate(s, [4, 2, 4, 3, 2, 5]) == [4, 5]  # only the two notes without a finger
+    s = musicxml.read(SCORE.encode())
+    assert musicxml.annotate(s, [4, 2, 4, 3, 2, 5]) == [4, 5]  # only the two notes without a finger
     tied_head = s.elements[4]
     assert [c.tag for c in tied_head] == ["pitch", "duration", "tie", "staff", "notations", "lyric"]
     assert tied_head.find("notations/technical/fingering").get("placement") == "above"
 
-    again = score.read_score(score.to_musicxml(s).encode())
+    again = musicxml.read(musicxml.to_musicxml(s).encode())
     assert again.written == [5, 1, 3, 2, 2, 5]
-    assert score.to_musicxml(s).splitlines()[1].startswith("<!DOCTYPE score-partwise")
+    assert musicxml.to_musicxml(s).splitlines()[1].startswith("<!DOCTYPE score-partwise")
 
 
 def test_annotate_replace_overwrites_written_fingers():
-    s = score.read_score(SCORE.encode())
-    assert score.annotate(s, [4, 2, 4, 3, 2, 5], replace=True) == [0, 1, 2, 3, 4, 5]
+    s = musicxml.read(SCORE.encode())
+    assert musicxml.annotate(s, [4, 2, 4, 3, 2, 5], replace=True) == [0, 1, 2, 3, 4, 5]
     assert s.elements[0].find(".//fingering").get("placement") == "below"  # left hand
-    again = score.read_score(score.to_musicxml(s).encode())
+    again = musicxml.read(musicxml.to_musicxml(s).encode())
     assert again.written == [4, 2, 4, 3, 2, 5]
     assert all(len(el.findall(".//fingering")) == 1 for el in again.elements)
 
@@ -153,19 +155,19 @@ TWO_VOICES = f"""<score-partwise version="4.0">
 
 
 def test_annotate_marks_a_key_struck_by_two_voices_once():
-    s = score.read_score(TWO_VOICES.encode())
+    s = musicxml.read(TWO_VOICES.encode())
     assert [(n.pitch, n.onset) for n in s.notes] == [(48, 0.0), (67, 0.0), (67, 0.0), (64, 0.5)]
-    assert score.annotate(s, [5, 4, 4, 2]) == [0, 1, 3]  # the melody G and the figure's G: one mark
-    again = score.read_score(score.to_musicxml(s).encode())
+    assert musicxml.annotate(s, [5, 4, 4, 2]) == [0, 1, 3]  # the melody G and the figure's G: one mark
+    again = musicxml.read(musicxml.to_musicxml(s).encode())
     assert again.written == [5, 4, 0, 2]
 
-    assert score.annotate(again, [5, 3, 3, 1], replace=True) == [0, 1, 3]
+    assert musicxml.annotate(again, [5, 3, 3, 1], replace=True) == [0, 1, 3]
     assert [len(el.findall(".//fingering")) for el in again.elements] == [1, 1, 0, 1]
 
     written = "<duration>1</duration><staff>1</staff><notations><technical><fingering>3</fingering></technical></notations>"
-    s = score.read_score(TWO_VOICES.replace("<duration>1</duration><staff>1</staff>", written, 1).encode())
+    s = musicxml.read(TWO_VOICES.replace("<duration>1</duration><staff>1</staff>", written, 1).encode())
     assert s.written == [0, 0, 3, 0]  # the figure's G has a written finger, so its key is fingered
-    assert score.annotate(s, [5, 4, 4, 2]) == [0, 3]
+    assert musicxml.annotate(s, [5, 4, 4, 2]) == [0, 3]
 
 
 def test_process_counts_a_key_struck_by_two_voices_once():
@@ -195,7 +197,7 @@ def test_merge_repeated_joins_a_key_struck_twice_at_once():
 
 def test_parse_fingering():
     cases = [("3", 3), (" 4 ", 4), ("3-1", 3), ("5–4", 5), ("6", 0), ("p", 0), ("", 0), ("12", 0)]
-    assert [score.parse_fingering(text) for text, _ in cases] == [finger for _, finger in cases]
+    assert [musicxml.parse_fingering(text) for text, _ in cases] == [finger for _, finger in cases]
 
 
 def long_score(measures: int = 80) -> bytes:
@@ -234,7 +236,7 @@ def test_suggest_matches_the_inference_script():
         return model.session.run(None, {"features": x[None]})[0][0]
 
     data = long_score()
-    s = score.read_score(data)
+    s = musicxml.read(data)
     assert sum(n.hand == LEFT for n in s.notes) > 2 * model.window  # several windows per hand
     assert asyncio.run(score.suggest(s.notes, network, config)) == model.fingering(s.notes)
 

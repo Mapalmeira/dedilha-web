@@ -1,30 +1,20 @@
 # Copyright (c) 2026 Matheus Palmeira Leite Rocha
 # SPDX-License-Identifier: MIT
 
-"""Dedilha: piano fingerings for MIDI files.
+"""Dedilha's model: a finger for every note of a list of notes.
 
-A transformer network gives every note a probability for each finger, and a decoder chooses
-the fingering of each hand that best combines those probabilities with ergonomic rules.
-See README.md for the input the model expects and the output it writes.
-
-Command line:
-    python dedilha.py piece.mid        # writes piece.fingering.csv
-
-Python:
-    from dedilha import Dedilha, read_midi
-    notes = read_midi("piece.mid")
-    fingers = Dedilha().fingering(notes)
-
-Requires numpy, mido and onnxruntime.
+The input is independent of any file format: each note is a Note with its onset and offset in
+seconds, its MIDI pitch and the hand that plays it. The network reads each hand's notes with
+their timing and context, and a decoder chooses the fingering of each hand that best combines
+the network's probabilities with ergonomic rules. The readers and writers of file formats are
+in dedilha.formats.
 """
 
-import argparse
 import json
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
-import mido
 import numpy as np
 import onnxruntime as ort
 
@@ -85,59 +75,6 @@ def merge_repeated(notes: list[Note]) -> tuple[list[Note], list[int]]:
             merged.append(Note(n.onset, n.offset, n.pitch, n.hand))
         where.append(first[key])
     return merged, where
-
-
-# ------------------------------------------------------------------------------ MIDI
-
-
-def read_midi(path: str | Path, rh_track: int | None = None, lh_track: int | None = None) -> list[Note]:
-    """Notes of a MIDI file with one track per hand.
-
-    By default the first track with notes is the right hand and the second the left, as
-    notation software exports a piano grand staff."""
-    mid = mido.MidiFile(str(path))
-    tempo_map = _tempo_map(mid)
-    tracks = [_track_notes(t, mid.ticks_per_beat, tempo_map) for t in mid.tracks]
-    with_notes = [i for i, t in enumerate(tracks) if t]
-    if rh_track is None or lh_track is None:
-        if len(with_notes) < 2:
-            raise ValueError(f"{path}: expected two tracks with notes, one per hand; found {len(with_notes)}")
-        rh_track, lh_track = with_notes[0], with_notes[1]
-    notes = [Note(on, off, p, RIGHT) for on, off, p in tracks[rh_track]]
-    notes += [Note(on, off, p, LEFT) for on, off, p in tracks[lh_track]]
-    return sorted(notes, key=lambda n: (n.onset, n.pitch))
-
-
-def _tempo_map(mid: mido.MidiFile) -> list[tuple[int, int]]:
-    changes = []
-    for track in mid.tracks:
-        tick = 0
-        for msg in track:
-            tick += msg.time
-            if msg.type == "set_tempo":
-                changes.append((tick, msg.tempo))
-    return sorted(changes) or [(0, 500000)]
-
-
-def _seconds(tick: int, tpb: int, tempo_map: list[tuple[int, int]]) -> float:
-    seconds, last_tick, tempo = 0.0, 0, 500000
-    for change_tick, change_tempo in tempo_map:
-        if change_tick >= tick:
-            break
-        seconds += mido.tick2second(change_tick - last_tick, tpb, tempo)
-        last_tick, tempo = change_tick, change_tempo
-    return seconds + mido.tick2second(tick - last_tick, tpb, tempo)
-
-
-def _track_notes(track: mido.MidiTrack, tpb: int, tempo_map) -> list[tuple[float, float, int]]:
-    tick, active, out = 0, {}, []
-    for msg in track:
-        tick += msg.time
-        if msg.type == "note_on" and msg.velocity > 0:
-            active.setdefault(msg.note, []).append(tick)
-        elif msg.type in ("note_off", "note_on") and active.get(msg.note):
-            out.append((active[msg.note].pop(0), tick, msg.note))
-    return [(_seconds(a, tpb, tempo_map), _seconds(b, tpb, tempo_map), p) for a, b, p in sorted(out)]
 
 
 # ------------------------------------------------------------------------------ features
@@ -514,43 +451,3 @@ class Dedilha:
         if scale == 0:
             return [int(f) for f in costs[:, 1:].argmin(1) + 1]
         return decode(notes, costs, scale)
-
-
-# ------------------------------------------------------------------------------ output
-
-NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"]
-
-
-def note_name(pitch: int) -> str:
-    return f"{NAMES[pitch % 12]}{pitch // 12 - 1}"
-
-
-def write_csv(notes: list[Note], path: str | Path) -> None:
-    lines = ["onset,offset,pitch,name,hand,finger"]
-    for n in sorted(notes, key=lambda n: (n.onset, n.pitch)):
-        lines.append(f"{n.onset:.6f},{n.offset:.6f},{n.pitch},{note_name(n.pitch)},{n.hand},{n.finger}")
-    Path(path).write_text("\n".join(lines) + "\n")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Piano fingerings for a MIDI file with one track per hand.")
-    parser.add_argument("midi", type=Path)
-    parser.add_argument("-o", "--output", type=Path, help="output CSV file (default: <midi>.fingering.csv)")
-    parser.add_argument("--rh-track", type=int, help="number of the right-hand track, from 0 (with --lh-track)")
-    parser.add_argument("--lh-track", type=int, help="number of the left-hand track, from 0 (with --rh-track)")
-    parser.add_argument("--rule-scale", type=float, help="weight of the ergonomic rules (default 0.3; 0 = network alone)")
-    parser.add_argument("--model", type=Path, default=HERE / "model.onnx", help="ONNX model, with config.json beside it")
-    args = parser.parse_args()
-    if (args.rh_track is None) != (args.lh_track is None):
-        parser.error("--rh-track and --lh-track must be given together")
-
-    notes = read_midi(args.midi, args.rh_track, args.lh_track)
-    for note, finger in zip(notes, Dedilha(args.model).fingering(notes, args.rule_scale)):
-        note.finger = finger
-    out = args.output or args.midi.with_suffix(".fingering.csv")
-    write_csv(notes, out)
-    print(f"fingering of {len(notes)} notes written to {out}")
-
-
-if __name__ == "__main__":
-    main()

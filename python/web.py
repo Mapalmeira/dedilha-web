@@ -10,6 +10,7 @@ which runs the model in onnxruntime-web, as the async network that score.suggest
 import numpy as np
 
 import score
+from dedilha.formats import musicxml
 
 
 async def process(data, run_network, config, replace, right_part, left_part):
@@ -28,7 +29,7 @@ async def process(data, run_network, config, replace, right_part, left_part):
     hands = (str(right_part), str(left_part)) if right_part and left_part else None
     try:
         return await score.process(data.to_bytes(), network, config.to_py(), bool(replace), hands)
-    except score.ChooseHands as e:
+    except musicxml.ChooseHands as e:
         return {"error": str(e), "parts": [list(p) for p in e.parts]}
-    except score.NotPianoScore as e:
+    except musicxml.NotPianoScore as e:
         return {"error": str(e)}

@@ -7,10 +7,11 @@
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 const VEROVIO = "https://cdn.jsdelivr.net/npm/verovio@6.5.0/dist/";
-// dedilha.py and config.json are copies kept in model/, so that all code the page runs comes from
-// this repository. model.onnx is loaded from model/ when present (see sync-model.sh) and from the
-// model's Hugging Face repository otherwise, and is accepted only if its SHA-256 matches.
-const MODEL = "model/";
+// The dedilha package and config.json are copies kept in dedilha/, so that all code the page
+// runs comes from this repository. model.onnx is loaded from dedilha/ when present (see
+// sync-model.sh) and from the model's Hugging Face repository otherwise, and is accepted only if
+// its SHA-256 matches.
+const MODEL = "dedilha/";
 const MODEL_URLS = [`${MODEL}model.onnx`, "https://huggingface.co/Mapalmeira/dedilha/resolve/main/model.onnx"];
 const MODEL_SHA256 = "b3872e3db146dccd6771ed5d9c9e2aeda8516f5fe9c6f406505cfb525841bfb1";
 const SUGGESTED_ID = "#dedilha-suggested-"; // score.SUGGESTED_ID: notes fingered by Dedilha
@@ -74,16 +75,20 @@ async function fetchModel() {
 async function loadPython() {
   const { loadPyodide } = await import(`${PYODIDE}pyodide.mjs`);
   const py = await loadPyodide({ indexURL: PYODIDE });
-  await py.loadPackage(["numpy", "micropip"]);
-  await py.pyimport("micropip").install("mido==1.3.3"); // imported by dedilha.py; pinned like the libraries above
-  const sources = [[MODEL, "dedilha.py"], ["python/", "score.py"], ["python/", "web.py"]];
-  for (const [dir, name] of sources) {
-    py.FS.writeFile(`/home/pyodide/${name}`, await (await fetchOk(dir + name)).text());
+  await py.loadPackage(["numpy"]);
+  // the parts of the dedilha package that the page uses (MIDI, and with it mido, is not needed),
+  // and the page's own modules, all into /home/pyodide
+  const sources = ["dedilha/__init__.py", "dedilha/model.py", "dedilha/formats/__init__.py",
+    "dedilha/formats/musicxml.py", "python/score.py", "python/web.py"];
+  py.FS.mkdirTree("/home/pyodide/dedilha/formats");
+  for (const path of sources) {
+    const target = path.startsWith("python/") ? path.slice("python/".length) : path;
+    py.FS.writeFile(`/home/pyodide/${target}`, await (await fetchOk(path)).text());
   }
   py.runPython(`
 import sys, types
 sys.path.insert(0, "/home/pyodide")
-# dedilha.py imports onnxruntime for its Dedilha class, which the demo does not use: the network
+# dedilha/model.py imports onnxruntime for its Dedilha class, which the demo does not use: the network
 # runs in ONNX Runtime Web instead
 sys.modules.setdefault("onnxruntime", types.ModuleType("onnxruntime"))
 `);
