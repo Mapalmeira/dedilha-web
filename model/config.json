@@ -1,0 +1,26 @@
+{
+  "features": [
+    "pitch",
+    "black",
+    "interval",
+    "delta_rel",
+    "duration_rel",
+    "chord_size",
+    "chord_index",
+    "hand"
+  ],
+  "window": 256,
+  "stride": 128,
+  "rule_scale": 0.3,
+  "weights": "int8",
+  "architecture": {
+    "type": "transformer encoder",
+    "layers": 8,
+    "d_model": 512,
+    "heads": 8,
+    "feed_forward": 2048,
+    "normalisation": "pre-norm",
+    "activation": "gelu",
+    "parameters": 25474565
+  }
+}

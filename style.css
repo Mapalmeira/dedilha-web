@@ -1,0 +1,218 @@
+:root {
+  --ink: #1d1d1f;
+  --muted: #5f6368;
+  --line: #d9dce1;
+  --accent: #c2410c; /* the colour of suggested fingers */
+  --primary: #1f4e8c;
+  --error: #b00020;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: #fff;
+  color-scheme: light;
+  scrollbar-gutter: stable; /* so that the page does not shift when the score adds a scrollbar */
+}
+
+body {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  line-height: 1.5;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 2rem;
+}
+
+.lead {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f6f7f9;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+body:not(.busy) .button:not(:disabled):hover {
+  background: #eceef2;
+}
+
+.button.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+body:not(.busy) .button.primary:hover {
+  background: #183f72;
+}
+
+.button:disabled,
+.busy .button {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button:focus-within,
+.button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+#file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.check {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  cursor: pointer;
+}
+
+#hands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#hands[hidden] {
+  display: none;
+}
+
+#hands p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+#hands select {
+  margin-left: 0.3rem;
+  font: inherit;
+}
+
+#status {
+  min-height: 1.5em;
+  margin: 0 0 1rem;
+  color: var(--muted);
+}
+
+#status.error {
+  color: var(--error);
+}
+
+#score:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+
+#score svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+#score g.fing.suggested {
+  fill: var(--accent);
+  color: var(--accent);
+}
+
+.suggested {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+footer {
+  margin-top: 2rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+footer p {
+  margin: 0 0 0.25rem;
+}
+
+footer a {
+  color: inherit;
+}
+
+/* Narrow screens: the buttons, one per line, take the full width */
+
+@media (max-width: 600px) {
+  .controls .button {
+    flex: 1 1 100%;
+    text-align: center;
+  }
+}
+
+/* Printing: only the score, engraved on pages by engravePrint() in app.js, one page per sheet */
+
+#pages {
+  display: none;
+}
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  body.printable {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  body.printable > header,
+  body.printable > footer,
+  body.printable main > :not(#pages) {
+    display: none;
+  }
+
+  body.printable #pages {
+    display: block;
+  }
+
+  #pages svg {
+    display: block;
+    width: 100%;
+    max-height: 100vh;
+    margin: 0 auto;
+    break-after: page;
+  }
+
+  #pages svg:last-child {
+    break-after: auto;
+  }
+
+  #pages g.fing.suggested {
+    fill: var(--accent);
+    color: var(--accent);
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
