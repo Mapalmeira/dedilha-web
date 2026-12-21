@@ -21,7 +21,7 @@ sys.path[:0] = [str(DEMO / "python"), str(DEMO / "model")]
 
 import dedilha  # noqa: E402
 import score  # noqa: E402
-from dedilha import LEFT, RIGHT  # noqa: E402
+from dedilha import LEFT, RIGHT, Note  # noqa: E402
 
 MODEL = DEMO / "model" / "model.onnx"
 
@@ -167,6 +167,15 @@ def test_annotate_marks_a_key_struck_by_two_voices_once():
     assert score.annotate(s, [5, 4, 4, 2]) == [0, 3]
 
 
+def test_merge_repeated_joins_a_key_struck_twice_at_once():
+    notes = [Note(0.0, 1.0, 67, RIGHT), Note(0.0, 0.25, 67, RIGHT), Note(0.0, 1.0, 67, LEFT), Note(0.5, 2.0, 67, RIGHT)]
+    notes[1].offset = 1.5  # the shorter-starting voice may also be the one held longer
+    merged, where = dedilha.merge_repeated(notes)
+    assert where == [0, 0, 1, 2]  # same key and moment in one hand only
+    assert [(m.onset, m.offset, m.hand) for m in merged] == [(0.0, 1.5, RIGHT), (0.0, 1.0, LEFT), (0.5, 2.0, RIGHT)]
+    assert notes[0].offset == 1.0  # the input notes are left unchanged
+
+
 def test_parse_fingering():
     cases = [("3", 3), (" 4 ", 4), ("3-1", 3), ("5–4", 5), ("6", 0), ("p", 0), ("", 0), ("12", 0)]
     assert [score.parse_fingering(text) for text, _ in cases] == [finger for _, finger in cases]
@@ -211,6 +220,13 @@ def test_suggest_matches_the_inference_script():
     s = score.read_score(data)
     assert sum(n.hand == LEFT for n in s.notes) > 2 * model.window  # several windows per hand
     assert asyncio.run(score.suggest(s.notes, network, config)) == model.fingering(s.notes)
+
+    # a second voice on the same keys changes nothing: its notes get the fingers of their keys
+    doubled = s.notes + [Note(n.onset, n.onset + 0.05, n.pitch, n.hand) for n in s.notes[::7]]
+    fingers = model.fingering(doubled)
+    assert fingers[: len(s.notes)] == model.fingering(s.notes)
+    assert fingers[len(s.notes) :] == fingers[: len(s.notes) : 7]
+    assert asyncio.run(score.suggest(doubled, network, config)) == fingers
 
     result = asyncio.run(score.process(data, network, config))
     assert result["kept"] == sum(map(bool, s.written)) > 0

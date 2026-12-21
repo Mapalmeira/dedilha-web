@@ -67,6 +67,26 @@ def group_onsets(notes: list[Note]) -> list[list[int]]:
     return [sorted(g, key=lambda i: notes[i].pitch) for g in groups]
 
 
+def merge_repeated(notes: list[Note]) -> tuple[list[Note], list[int]]:
+    """Notes of one hand that strike the same key at the same moment, as when two voices of a
+    score share a note, merged into one note held until the last of them ends. Returns the
+    merged notes and, for each input note, the index of its merged note. The network rarely
+    met such repeated notes in training and fingers them poorly, so they are merged first."""
+    merged: list[Note] = []
+    where: list[int] = []
+    first: dict[tuple, int] = {}
+    for n in notes:
+        key = (n.hand, n.pitch, round(n.onset, 6))
+        if key in first:
+            m = merged[first[key]]
+            m.offset = max(m.offset, n.offset)
+        else:
+            first[key] = len(merged)
+            merged.append(Note(n.onset, n.offset, n.pitch, n.hand))
+        where.append(first[key])
+    return merged, where
+
+
 # ------------------------------------------------------------------------------ MIDI
 
 
@@ -476,7 +496,13 @@ class Dedilha:
     def fingering(self, notes: list[Note], rule_scale: float | None = None) -> list[int]:
         """One finger (1 = thumb ... 5 = little finger) per note, aligned with `notes`.
         rule_scale weighs the ergonomic rules against the network (default from config.json);
-        0 takes each note's most likely finger."""
+        0 takes each note's most likely finger. Notes that repeat a key already struck at the
+        same moment get the same finger (see merge_repeated)."""
+        merged, where = merge_repeated(notes)
+        fingers = self._fingering(merged, rule_scale)
+        return [fingers[j] for j in where]
+
+    def _fingering(self, notes: list[Note], rule_scale: float | None) -> list[int]:
         scale = self.rule_scale if rule_scale is None else rule_scale
         position = {id(n): i for i, n in enumerate(notes)}
         costs = np.zeros((len(notes), 6))

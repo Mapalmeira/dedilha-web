@@ -231,6 +231,12 @@ async def suggest(notes: list[Note], network, config: dict, rule_scale: float | 
     config holds the settings of config.json."""
     if config["features"] != dedilha.FEATURES:
         raise ValueError(f"unexpected features {config['features']}")
+    merged, where = dedilha.merge_repeated(notes)
+    fingers = await _suggest(merged, network, config, rule_scale)
+    return [fingers[j] for j in where]
+
+
+async def _suggest(notes: list[Note], network, config: dict, rule_scale: float | None) -> list[int]:
     scale = config["rule_scale"] if rule_scale is None else rule_scale
     position = {id(n): i for i, n in enumerate(notes)}
     costs = np.zeros((len(notes), 6))
